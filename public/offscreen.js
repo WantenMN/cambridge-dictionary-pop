@@ -26,7 +26,7 @@ function handleMessages(message, _sender, sendResponse) {
   }
 
   if (message.type === 'parse-definition') {
-    const { html, filterSelectors, cambridgeHost } = message.data;
+    const { html, requestId, entrySelector, filterSelectors, cambridgeHost } = message.data;
     const doc = new DOMParser().parseFromString(html, 'text/html');
 
     // Remove unwanted elements
@@ -35,10 +35,10 @@ function handleMessages(message, _sender, sendResponse) {
     });
 
     // Find the definition block
-    const definitionBlock = doc.querySelector('.page');
+    const definitionBlock = doc.querySelector(entrySelector);
     if (!definitionBlock) {
       chrome.runtime.sendMessage({
-        type: 'parse-definition-response',
+        type: 'parse-definition-response', requestId,
         error: 'Definition not found'
       });
       return false;
@@ -83,7 +83,7 @@ function handleMessages(message, _sender, sendResponse) {
     definitionBlock.querySelectorAll('audio.hdn').forEach(el => el.remove());
 
     chrome.runtime.sendMessage({
-      type: 'parse-definition-response',
+      type: 'parse-definition-response', requestId,
       payload: definitionBlock.innerHTML
     });
     return false;

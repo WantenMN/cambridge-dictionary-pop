@@ -1,5 +1,19 @@
 export const CAMBRIDGE_HOST = "https://dictionary.cambridge.org";
 
+export const sections = {
+  Dictionary: "/dictionary/english/",
+  Thesaurus: "/thesaurus/",
+  Grammar: "/grammar/british-grammar/",
+} as const;
+export type Section = keyof typeof sections;
+export const sectionNames = Object.keys(sections) as Section[];
+
+export const lookupUrl = (word: string, section: Section) =>
+  CAMBRIDGE_HOST + sections[section] +
+  encodeURIComponent(word.trim().toLowerCase().replace(/\s+/g, "-"));
+
+export const entrySelector = ".page, #entryContent.thesaurus";
+
 export const CLOUDFLARE_CHALLENGE_TEXT =
   "Enable JavaScript and cookies to continue";
 
@@ -75,7 +89,7 @@ export const transformDefinitionBlock = (
 export const parseDefinitionWithDOMParser = (html: string): string => {
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, "text/html");
-  const definitionBlock = doc.querySelector(".page");
+  const definitionBlock = doc.querySelector(entrySelector);
 
   if (!definitionBlock) {
     throw new Error("Definition not found");

@@ -3,6 +3,10 @@ import {
   CAMBRIDGE_HOST,
   CLOUDFLARE_CHALLENGE_TEXT,
   FILTER_SELECTORS,
+  entrySelector,
+  lookupUrl,
+  sectionNames,
+  type Section,
   parseDefinitionWithDOMParser,
   type ExtractDefinitionResult,
 } from "../../shared/cambridge";
@@ -19,6 +23,7 @@ console.log(`Background script loaded for ${process.env.BROWSER}!`);
 
 interface Message {
   word?: string;
+  section?: Section;
   target?: string;
 }
 
@@ -81,13 +86,15 @@ async function setupOffscreenDocument(path: string) {
 async function parseDefinitionInOffscreen(html: string): Promise<string> {
   await setupOffscreenDocument('offscreen.html');
   
+  const requestId = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
+      chrome.runtime.onMessage.removeListener(messageListener);
       reject(new Error('Offscreen document timed out.'));
     }, 5000);
 
     const messageListener = (msg: any) => {
-      if (msg.type === 'parse-definition-response') {
+      if (msg.type === 'parse-definition-response' && msg.requestId === requestId) {
         clearTimeout(timeout);
         chrome.runtime.onMessage.removeListener(messageListener);
         if (msg.error) {
@@ -105,6 +112,8 @@ async function parseDefinitionInOffscreen(html: string): Promise<string> {
       type: 'parse-definition',
       data: {
         html,
+        requestId,
+        entrySelector,
         filterSelectors: FILTER_SELECTORS,
         cambridgeHost: CAMBRIDGE_HOST,
       },
@@ -240,8 +249,7 @@ const extractDefinitionFromTabWithRetry = async (
   throw new Error("Definition extraction timed out.");
 };
 
-const fetchDefinitionFromCambridgeTab = async (word: string): Promise<string> => {
-  const url = `${CAMBRIDGE_HOST}/dictionary/english/${word.toLowerCase()}`;
+const fetchDefinitionFromCambridgeTab = async (url: string): Promise<string> => {
   const createdTab = await browser.tabs.create({ url, active: false });
 
   if (!createdTab.id) {
@@ -263,8 +271,8 @@ const fetchDefinitionFromCambridgeTab = async (word: string): Promise<string> =>
   }
 };
 
-const fetchDefinition = async (word: string): Promise<string> => {
-  const url = `${CAMBRIDGE_HOST}/dictionary/english/${word.toLowerCase()}`;
+const fetchDefinition = async (word: string, section: Section): Promise<string> => {
+  const url = lookupUrl(word, section);
   const response = await fetch(url, {
     credentials: process.env.BROWSER === "firefox" ? "omit" : "include",
     redirect: "follow",
@@ -272,13 +280,21 @@ const fetchDefinition = async (word: string): Promise<string> => {
       Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     },
   });
+  const sectionRoot = lookupUrl("", section);
+  const missingEntry = response.redirected && (
+    response.url === sectionRoot ||
+    (section !== "Dictionary" && !response.url.startsWith(sectionRoot))
+  );
+  if (response.status === 404 || missingEntry) {
+    return `No ${section.toLowerCase()} entry found.`;
+  }
   const html = await response.text();
 
   if (process.env.BROWSER === 'chrome') {
     return parseDefinitionInOffscreen(html);
   } else {
     if (html.includes(CLOUDFLARE_CHALLENGE_TEXT)) {
-      return fetchDefinitionFromCambridgeTab(word);
+      return fetchDefinitionFromCambridgeTab(url);
     }
     return parseDefinitionWithDOMParser(html);
   }
@@ -343,7 +359,9 @@ browser.runtime.onMessage.addListener(
     }
 
     try {
-      const processedHtml = await fetchDefinition(message.word);
+      const section = message.section ?? "Dictionary";
+      if (!sectionNames.includes(section)) return;
+      const processedHtml = await fetchDefinition(message.word, section);
       return { response: processedHtml };
     } catch (error) {
       console.error("Error fetching definition:", error);

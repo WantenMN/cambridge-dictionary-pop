@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import browser from "webextension-polyfill";
 import DOMPurify from "dompurify";
-import { CAMBRIDGE_HOST } from "../../shared/cambridge";
+import { CAMBRIDGE_HOST, lookupUrl, sections, sectionNames, type Section } from "../../shared/cambridge";
 import { PopupFrame } from "./popup-frame";
 
 interface BackgroundResponse {
@@ -11,7 +11,7 @@ interface BackgroundResponse {
 
 interface HistoryItem {
   word: string;
-  htmlContent: string;
+  section: Section;
 }
 
 interface AppProps {
@@ -21,113 +21,55 @@ interface AppProps {
 }
 
 const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
-  const [word, setWord] = useState(initialWord);
-  const [searchTerm, setSearchTerm] = useState(initialWord);
-  const [htmlContent, setHtmlContent] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
   const [history, setHistory] = useState<HistoryItem[]>([
-    { word: initialWord, htmlContent: "" },
+    { word: initialWord, section: "Dictionary" },
   ]);
   const [historyIndex, setHistoryIndex] = useState(0);
-  const [canGoBack, setCanGoBack] = useState(false);
-  const [canGoForward, setCanGoForward] = useState(false);
-  const [cache, setCache] = useState<Map<string, string>>(new Map());
-  const [contentKey, setContentKey] = useState(0);
+  const { word, section } = history[historyIndex];
+  const [searchTerm, setSearchTerm] = useState(initialWord);
+  const cache = useRef(new Map<string, string>());
+  const url = lookupUrl(word, section);
+  const [result, setResult] = useState<{ url: string; html: string }>();
+  const html = result?.url === url ? result.html : cache.current.get(url);
 
-  const handleInternalLinkClick = (newWord: string) => {
-    const cleanedWord = newWord.split("?")[0];
-    if (cleanedWord === word) return;
+  const markup = useMemo(() => ({
+    __html: DOMPurify.sanitize(html ?? "", {
+      ADD_ATTR: ["target", "data-audio-src"],
+    }),
+  }), [html]);
 
-    const newHistory = history.slice(0, historyIndex + 1);
-    newHistory.push({ word: cleanedWord, htmlContent: "" });
+  const navigate = (term: string, nextSection = section) => {
+    const next = term.trim();
+    if (!next || (next === word && nextSection === section)) return;
+    setHistory([...history.slice(0, historyIndex + 1), { word: next, section: nextSection }]);
+    setHistoryIndex(historyIndex + 1);
+    setSearchTerm(next);
+  };
 
-    setHistory(newHistory);
-    setHistoryIndex(newHistory.length - 1);
-    setSearchTerm(cleanedWord);
-    setWord(cleanedWord);
+  const goTo = (index: number) => {
+    setHistoryIndex(index);
+    setSearchTerm(history[index].word);
   };
 
   useEffect(() => {
-    setCanGoBack(historyIndex > 0);
-    setCanGoForward(historyIndex < history.length - 1);
-  }, [history, historyIndex]);
-
-  useEffect(() => {
-    if (!word) return;
-
-    if (cache.has(word)) {
-      setHtmlContent(cache.get(word)!);
-      setIsLoading(false);
-      onDisplayedWordChange(word);
-      return;
-    }
-
-    const updateHistoryWithContent = (content: string) => {
-      const newHistory = [...history];
-      newHistory[historyIndex] = {
-        ...newHistory[historyIndex],
-        htmlContent: content,
-      };
-      setHistory(newHistory);
-    };
-
-    const fetchDefinition = async () => {
-      setIsLoading(true);
-      setHtmlContent("");
-
+    onDisplayedWordChange(word);
+    if (cache.current.has(url)) return;
+    let active = true;
+    const load = async () => {
       try {
-        const response = (await browser.runtime.sendMessage({
-          word,
-        })) as BackgroundResponse;
-        setHtmlContent(response.response);
-        setCache((prev) => new Map(prev).set(word, response.response));
-        updateHistoryWithContent(response.response);
-        onDisplayedWordChange(word);
-        setContentKey((prev) => prev + 1);
-      } catch (error) {
-        const errorMsg = "Error: Could not get definition.";
-        setHtmlContent(errorMsg);
-        updateHistoryWithContent(errorMsg);
-        setContentKey((prev) => prev + 1);
-      } finally {
-        setIsLoading(false);
-        setContentKey((prev) => prev + 1);
+        const { response } = await browser.runtime.sendMessage({ word, section }) as BackgroundResponse;
+        if (!active) return;
+        cache.current.set(url, response);
+        setResult({ url, html: response });
+      } catch {
+        if (active) setResult({ url, html: "Could not load this entry." });
       }
     };
+    void load();
+    return () => { active = false; };
+  }, [word, section, url, onDisplayedWordChange]);
 
-    fetchDefinition();
-  }, [word, cache, history, historyIndex, onDisplayedWordChange]);
-
-  const handleSearch = () => {
-    if (searchTerm === word) return;
-
-    const newHistory = history.slice(0, historyIndex + 1);
-    newHistory.push({ word: searchTerm, htmlContent: "" });
-
-    setHistory(newHistory);
-    setHistoryIndex(newHistory.length - 1);
-    setWord(searchTerm);
-  };
-
-  const goBack = () => {
-    if (!canGoBack) return;
-
-    const newIndex = historyIndex - 1;
-    setHistoryIndex(newIndex);
-    setWord(history[newIndex].word);
-    setSearchTerm(history[newIndex].word);
-    setHtmlContent(history[newIndex].htmlContent);
-  };
-
-  const goForward = () => {
-    if (!canGoForward) return;
-
-    const newIndex = historyIndex + 1;
-    setHistoryIndex(newIndex);
-    setWord(history[newIndex].word);
-    setSearchTerm(history[newIndex].word);
-    setHtmlContent(history[newIndex].htmlContent);
-  };
+  const handleSearch = () => navigate(searchTerm);
 
   const playedAudio = useRef(new Set<string>());
 
@@ -136,14 +78,15 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
     const anchor = target.closest("a");
 
     if (anchor) {
-      const href = anchor.getAttribute("href");
-      if (href && href.trim().startsWith(`${CAMBRIDGE_HOST}/dictionary/english/`)) {
+      for (const name of sectionNames) {
+        const prefix = CAMBRIDGE_HOST + sections[name];
+        if (!anchor.href.startsWith(prefix)) continue;
+        const slug = anchor.href.slice(prefix.length).split(/[?#]/)[0];
+        if (!slug || slug.includes("/")) break;
+        const term = decodeURIComponent(slug);
         event.preventDefault();
-        const pathSegments = href.split("/");
-        const wordFromLink = pathSegments[pathSegments.length - 1];
-        if (wordFromLink) {
-          handleInternalLinkClick(wordFromLink);
-        }
+        navigate(term, name);
+        return;
       }
     }
 
@@ -177,7 +120,7 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
         <div className="cdp-titlebar flex justify-between items-center">
           <h2 className="truncate text-2xl! m-4! p-0!">
             <a
-              href={`${CAMBRIDGE_HOST}/dictionary/english/${word.toLowerCase()}`}
+              href={url}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -185,10 +128,10 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
             </a>
           </h2>
           <div className="flex items-center shrink-0">
-            <NavButton onClick={goBack} disabled={!canGoBack} direction="back" />
+            <NavButton onClick={() => goTo(historyIndex - 1)} disabled={historyIndex === 0} direction="back" />
             <NavButton
-              onClick={goForward}
-              disabled={!canGoForward}
+              onClick={() => goTo(historyIndex + 1)}
+              disabled={historyIndex === history.length - 1}
               direction="forward"
             />
             <CloseButton onClick={onClose} />
@@ -202,25 +145,26 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
           />
           <SearchButton onClick={handleSearch} />
         </div>
+        <div className="cdp-sections" role="group" aria-label="Search in">
+          {sectionNames.map(name => (
+            <button key={name} aria-pressed={name === section}
+              onClick={() => navigate(searchTerm.trim() || word, name)}>
+              {name}
+            </button>
+          ))}
+        </div>
       </div>
       <div
-        key={contentKey}
-        className="p-4 overflow-y-auto flex-grow"
+        key={url}
+        className="cdp-results p-4 overflow-y-auto flex-grow"
         onClick={handleContentClick}
       >
-        {isLoading ? (
+        {html === undefined ? (
           <p className="mb-0 leading-relaxed text-sm cdp-content-fade-in">
-            Loading definition...
+            Loading...
           </p>
         ) : (
-          <div
-            className="cdp-content-fade-in"
-            dangerouslySetInnerHTML={{
-              __html: DOMPurify.sanitize(htmlContent, {
-                ADD_ATTR: ["target", "data-audio-src"],
-              }),
-            }}
-          />
+          <div className="cdp-content-fade-in" dangerouslySetInnerHTML={markup} />
         )}
       </div>
     </PopupFrame>
@@ -392,6 +336,7 @@ export const createPopupUIManager = ({
 
     popupRoot.render(
       <App
+        key={word}
         initialWord={word}
         onClose={closePopup}
         onDisplayedWordChange={handleDisplayedWordChange}

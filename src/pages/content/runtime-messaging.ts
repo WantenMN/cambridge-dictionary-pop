@@ -1,6 +1,7 @@
 import browser from "webextension-polyfill";
 import {
   CLOUDFLARE_CHALLENGE_TEXT,
+  entrySelector,
   transformDefinitionBlock,
   type ExtractDefinitionResult,
 } from "../../shared/cambridge";
@@ -19,7 +20,7 @@ const getExtractReadiness = (): ExtractDefinitionResult => {
     return { ok: false, reason: "challenge" };
   }
 
-  const definitionBlock = document.querySelector(".page");
+  const definitionBlock = document.querySelector(entrySelector);
   if (!definitionBlock) {
     return { ok: false, reason: "not-ready" };
   }
@@ -31,7 +32,7 @@ const extractDefinitionFromCurrentDocument = (): ExtractDefinitionResult => {
   const readiness = getExtractReadiness();
   if (!readiness.ok) return readiness;
 
-  const definitionBlock = document.querySelector(".page") as Element;
+  const definitionBlock = document.querySelector(entrySelector) as Element;
   const cloned = definitionBlock.cloneNode(true) as HTMLElement;
   transformDefinitionBlock(cloned, cloned);
 

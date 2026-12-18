@@ -11,6 +11,27 @@
         a { cursor: pointer; }
     }
 
+    .cdp-sections {
+        display: flex;
+        padding: 0 8px;
+        button {
+            flex: 1;
+            padding: 6px 0;
+            font-size: 14px;
+            cursor: pointer;
+            color: #ccc;
+            border-bottom: 2px solid transparent;
+            &:hover { color: white; }
+            &[aria-pressed="true"] { color: #ff986f; border-color: currentColor; }
+        }
+    }
+
+    // Keep the scrollbar clear of the side grips and bottom corners, including in RTL.
+    .cdp-results {
+        margin: 0 7px 5px;
+        padding-inline: max(0px, 1rem - 7px);
+    }
+
     .cdp-resize {
         position: absolute;
         z-index: 20;
@@ -27,6 +48,8 @@
         &-e, &-ne, &-se { right: 0; }
         &-nw, &-se { cursor: nwse-resize; }
         &-ne, &-sw { cursor: nesw-resize; }
+        &-se { clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%, 0 9px, 9px 9px); }
+        &-sw { clip-path: polygon(0 0, 5px 0, 5px 9px, 100% 9px, 100% 100%, 0 100%); }
     }
 
     .cdp-content-fade-in {
@@ -1007,6 +1030,11 @@
 
     .lc {
         float: left
+    }
+
+    // Keep thesaurus rows in flow so later headings and dividers start below them.
+    .tlcs > .item {
+        float: none;
     }
 
     .lc1 {
