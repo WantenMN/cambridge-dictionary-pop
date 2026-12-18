@@ -31,6 +31,13 @@ const CONTEXT_MENU_ID = "cdp-open-popup";
 const api = typeof browser !== "undefined" ? browser : chrome;
 const cambridgeReadyWaiters = new Map<number, () => void>();
 type ContextMenusApi = typeof browser.contextMenus & {
+  getAll?: (
+    callback: (items: Array<{ id?: string | number }> | undefined) => void
+  ) => void;
+  create: (
+    createProperties: browser.Menus.CreateCreatePropertiesType,
+    callback?: () => void
+  ) => string | void;
   onShown?: {
     addListener: (
       callback: (info: browser.Menus.OnShownInfoType) => void
@@ -300,28 +307,34 @@ const fetchDefinition = async (word: string, section: Section): Promise<string> 
   }
 };
 
-const ensureContextMenu = () => {
-  if (!contextMenusApi?.create) return;
-  try {
-    contextMenusApi.create({
-      id: CONTEXT_MENU_ID,
-      title: "Cambridge Dictionary Pop",
-      contexts: ["selection"],
+let contextMenuSetup: Promise<void> | undefined;
+const ensureContextMenu = (): Promise<void> => {
+  if (!contextMenusApi?.create || !contextMenusApi.getAll) return Promise.resolve();
+  if (contextMenuSetup) return contextMenuSetup;
+
+  contextMenuSetup = new Promise<void>(resolve => {
+    contextMenusApi.getAll?.(items => {
+      if (items?.some(item => item.id === CONTEXT_MENU_ID)) {
+        resolve();
+        return;
+      }
+      contextMenusApi.create({
+        id: CONTEXT_MENU_ID,
+        title: "Cambridge Dictionary Pop",
+        contexts: ["selection"],
+      }, () => {
+        // Read lastError inside the callback so Chrome considers it handled.
+        if (chrome.runtime.lastError) console.debug("Context menu setup:", chrome.runtime.lastError.message);
+        resolve();
+      });
     });
-  } catch (error) {
-    // Ignore errors if the menu already exists.
-  }
+  });
+  return contextMenuSetup;
 };
 
-ensureContextMenu();
-
-api.runtime.onInstalled.addListener(() => {
-  ensureContextMenu();
-});
-
-api.runtime.onStartup?.addListener(() => {
-  ensureContextMenu();
-});
+api.runtime.onInstalled.addListener(() => { void ensureContextMenu(); });
+api.runtime.onStartup?.addListener(() => { void ensureContextMenu(); });
+if (process.env.BROWSER === "chrome") void ensureContextMenu();
 
 contextMenusApi?.onShown?.addListener((info: browser.Menus.OnShownInfoType) => {
   if (!info.menuIds.includes(CONTEXT_MENU_ID)) return;
