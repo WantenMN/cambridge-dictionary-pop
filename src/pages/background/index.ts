@@ -123,6 +123,18 @@ async function playAudioInOffscreen(src: string) {
 }
 // --- End of Chrome-specific implementation ---
 
+let firefoxAudio: AudioContext | undefined;
+let audioIdleTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingAudio = 0;
+
+function releaseFirefoxAudio() {
+  if (--pendingAudio > 0) return;
+  audioIdleTimer = setTimeout(() => {
+    void firefoxAudio?.close();
+    firefoxAudio = undefined;
+  }, 15000);
+}
+
 async function playFirefoxAudio(src: string) {
   const url = new URL(src);
   if (url.origin !== CAMBRIDGE_HOST || !url.pathname.startsWith("/media/")) {
@@ -133,16 +145,25 @@ async function playFirefoxAudio(src: string) {
   const response = await fetch(url, { credentials: "omit" });
   if (!response.ok) throw new Error(`Audio request failed: ${response.status}`);
 
-  const audio = new Audio();
-  const objectUrl = URL.createObjectURL(await response.blob());
-  const release = () => URL.revokeObjectURL(objectUrl);
-  audio.onended = release;
-  audio.onerror = release;
+  const bytes = await response.arrayBuffer();
+  clearTimeout(audioIdleTimer);
+  const context = firefoxAudio ??= new AudioContext();
+  pendingAudio++;
   try {
-    audio.src = objectUrl;
-    await audio.play();
+    if (context.state === "suspended") await context.resume();
+    const buffer = await context.decodeAudioData(bytes);
+    // Give a cold output device time to wake up before the first syllable.
+    // Decoding time counts toward the lead-in. Replays start immediately.
+    const startAt = Math.max(context.currentTime, 0.35);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.onended = releaseFirefoxAudio;
+    source.start(startAt, 0);
+    const delay = startAt - context.currentTime;
+    if (delay > 0) await sleep(delay * 1000);
   } catch (error) {
-    release();
+    releaseFirefoxAudio();
     throw error;
   }
 }
