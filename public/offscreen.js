@@ -10,7 +10,7 @@ function getAudioPlayer() {
   return audioPlayer;
 }
 
-function handleMessages(message) {
+function handleMessages(message, _sender, sendResponse) {
   if (message.target !== 'offscreen') {
     return false;
   }
@@ -18,8 +18,11 @@ function handleMessages(message) {
   if (message.type === 'play-audio') {
     const player = getAudioPlayer();
     player.src = message.data.src;
-    player.play();
-    return false;
+    player.play().then(
+      () => sendResponse({ playing: true }),
+      error => sendResponse({ playing: false, error: error.message })
+    );
+    return true;
   }
 
   if (message.type === 'parse-definition') {

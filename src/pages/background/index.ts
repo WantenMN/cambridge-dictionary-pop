@@ -114,11 +114,12 @@ async function parseDefinitionInOffscreen(html: string): Promise<string> {
 
 async function playAudioInOffscreen(src: string) {
   await setupOffscreenDocument('offscreen.html');
-  await chrome.runtime.sendMessage({
+  const result = await chrome.runtime.sendMessage({
     target: 'offscreen',
     type: 'play-audio',
     data: { src },
   });
+  if (!result?.playing) throw new Error(result?.error || "Audio playback failed");
 }
 // --- End of Chrome-specific implementation ---
 
@@ -289,9 +290,9 @@ browser.runtime.onMessage.addListener(
         await playAudioInOffscreen(message.src);
       } else {
         const audio = new Audio(message.src);
-        audio.play();
+        await audio.play();
       }
-      return;
+      return { response: "playing" };
     }
 
     if (!message.word) {

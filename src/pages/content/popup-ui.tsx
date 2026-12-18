@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import browser from "webextension-polyfill";
 import DOMPurify from "dompurify";
@@ -128,7 +128,9 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
     setHtmlContent(history[newIndex].htmlContent);
   };
 
-  const handleContentClick = (event: React.MouseEvent<HTMLDivElement>) => {
+  const playedAudio = useRef(new Set<string>());
+
+  const handleContentClick = async (event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     const anchor = target.closest("a");
 
@@ -149,8 +151,21 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
       target.hasAttribute("data-audio-src")
     ) {
       const audioSrc = target.getAttribute("data-audio-src");
-      if (audioSrc) {
-        browser.runtime.sendMessage({ type: "play-audio", src: audioSrc });
+      if (audioSrc && !target.hasAttribute("aria-busy")) {
+        if (!playedAudio.current.has(audioSrc)) {
+          target.setAttribute("aria-busy", "true");
+        }
+        try {
+          const result = await browser.runtime.sendMessage({
+            type: "play-audio", src: audioSrc,
+          }) as BackgroundResponse | undefined;
+          if (result?.response === "playing") playedAudio.current.add(audioSrc);
+        } catch (error) {
+          playedAudio.current.delete(audioSrc);
+          console.error("Audio playback failed", error);
+        } finally {
+          target.removeAttribute("aria-busy");
+        }
       }
     }
   };
