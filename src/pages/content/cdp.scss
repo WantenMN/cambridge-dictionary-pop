@@ -1,16 +1,32 @@
 
 .cdp-popup {
-    animation: fadeInSlideUp 0.3s ease-out forwards;
+    animation: contentFadeIn 0.2s ease-out;
+    overflow: hidden;
 
-    @keyframes fadeInSlideUp {
-        from {
-            opacity: 0;
-            transform: translateY(20px);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
+    .cdp-titlebar {
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+        &:active { cursor: grabbing; }
+        a { cursor: pointer; }
+    }
+
+    .cdp-resize {
+        position: absolute;
+        z-index: 20;
+        touch-action: none;
+        user-select: none;
+        width: 14px;
+        height: 14px;
+
+        &-n, &-s { left: 14px; right: 14px; width: auto; height: 5px; cursor: ns-resize; }
+        &-w, &-e { top: 14px; bottom: 14px; height: auto; width: 5px; cursor: ew-resize; }
+        &-n, &-nw, &-ne { top: 0; }
+        &-s, &-sw, &-se { bottom: 0; }
+        &-w, &-nw, &-sw { left: 0; }
+        &-e, &-ne, &-se { right: 0; }
+        &-nw, &-se { cursor: nwse-resize; }
+        &-ne, &-sw { cursor: nesw-resize; }
     }
 
     .cdp-content-fade-in {

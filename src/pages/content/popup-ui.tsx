@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import browser from "webextension-polyfill";
 import DOMPurify from "dompurify";
 import { CAMBRIDGE_HOST } from "../../shared/cambridge";
+import { PopupFrame } from "./popup-frame";
 
 interface BackgroundResponse {
   response: string;
@@ -171,10 +172,10 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
   };
 
   return (
-    <div className="cdp-popup flex flex-col bg-[#222] text-white/90 fixed top-5 z-[99999] rounded-lg shadow-xl h-[calc(100vh-40px)] w-[calc(100%-40px)] max-w-[600px] left-5">
-      <div className="flex flex-col sticky top-0 z-10 border-b border-[#393939]!">
-        <div className="flex justify-between items-center">
-          <h2 className="text-2xl! m-4! p-0!">
+    <PopupFrame>
+      <div className="flex flex-col shrink-0 sticky top-0 z-10 border-b border-[#393939]!">
+        <div className="cdp-titlebar flex justify-between items-center">
+          <h2 className="truncate text-2xl! m-4! p-0!">
             <a
               href={`${CAMBRIDGE_HOST}/dictionary/english/${word.toLowerCase()}`}
               target="_blank"
@@ -183,7 +184,7 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
               {word}
             </a>
           </h2>
-          <div className="flex items-center">
+          <div className="flex items-center shrink-0">
             <NavButton onClick={goBack} disabled={!canGoBack} direction="back" />
             <NavButton
               onClick={goForward}
@@ -222,7 +223,7 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
           />
         )}
       </div>
-    </div>
+    </PopupFrame>
   );
 };
 
