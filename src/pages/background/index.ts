@@ -221,7 +221,7 @@ const fetchDefinitionFromCambridgeTab = async (word: string): Promise<string> =>
 const fetchDefinition = async (word: string): Promise<string> => {
   const url = `${CAMBRIDGE_HOST}/dictionary/english/${word.toLowerCase()}`;
   const response = await fetch(url, {
-    credentials: "include",
+    credentials: process.env.BROWSER === "firefox" ? "omit" : "include",
     redirect: "follow",
     headers: {
       Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
