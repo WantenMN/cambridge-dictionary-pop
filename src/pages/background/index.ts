@@ -123,6 +123,29 @@ async function playAudioInOffscreen(src: string) {
 }
 // --- End of Chrome-specific implementation ---
 
+async function playFirefoxAudio(src: string) {
+  const url = new URL(src);
+  if (url.origin !== CAMBRIDGE_HOST || !url.pathname.startsWith("/media/")) {
+    throw new Error("Invalid Cambridge audio URL");
+  }
+
+  // Use the extension's host permission instead of a cross-origin media load.
+  const response = await fetch(url, { credentials: "omit" });
+  if (!response.ok) throw new Error(`Audio request failed: ${response.status}`);
+
+  const audio = new Audio();
+  const objectUrl = URL.createObjectURL(await response.blob());
+  const release = () => URL.revokeObjectURL(objectUrl);
+  audio.onended = release;
+  audio.onerror = release;
+  try {
+    audio.src = objectUrl;
+    await audio.play();
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
 
 const waitForTabLoaded = (tabId: number, timeoutMs = 20000): Promise<void> =>
   new Promise((resolve, reject) => {
@@ -289,8 +312,7 @@ browser.runtime.onMessage.addListener(
       if (process.env.BROWSER === 'chrome') {
         await playAudioInOffscreen(message.src);
       } else {
-        const audio = new Audio(message.src);
-        await audio.play();
+        await playFirefoxAudio(message.src);
       }
       return { response: "playing" };
     }
