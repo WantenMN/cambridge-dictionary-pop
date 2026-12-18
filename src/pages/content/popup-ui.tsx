@@ -172,7 +172,7 @@ const App = ({ initialWord, onClose, onDisplayedWordChange }: AppProps) => {
   };
 
   return (
-    <PopupFrame>
+    <PopupFrame onClose={onClose}>
       <div className="flex flex-col shrink-0 sticky top-0 z-10 border-b border-[#393939]!">
         <div className="cdp-titlebar flex justify-between items-center">
           <h2 className="truncate text-2xl! m-4! p-0!">

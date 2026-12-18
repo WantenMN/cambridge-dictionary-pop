@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import browser from "webextension-polyfill";
 
 const MARGIN = 20;
+const ANDROID_BOTTOM = 48;
+const firefoxAndroid = process.env.BROWSER === "firefox" && /Android/i.test(navigator.userAgent);
 const MIN_WIDTH = 320;
 const MIN_HEIGHT = 240;
 const edges = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
@@ -21,9 +23,12 @@ const clamp = (value: number, min: number, max: number) =>
 
 function viewport() {
   const root = document.documentElement;
+  const height = firefoxAndroid
+    ? Math.min(root.clientHeight, window.visualViewport?.height ?? window.innerHeight)
+    : root.clientHeight;
   return {
     width: Math.max(0, root.clientWidth - 2 * MARGIN),
-    height: Math.max(0, root.clientHeight - 2 * MARGIN),
+    height: Math.max(0, height - MARGIN - (firefoxAndroid ? ANDROID_BOTTOM : MARGIN)),
   };
 }
 
@@ -54,7 +59,7 @@ function adjust({ start, action }: Gesture, dx: number, dy: number): Rect {
   return { left, top, width: right - left, height: bottom - top };
 }
 
-export function PopupFrame({ children }: { children: ReactNode }) {
+export function PopupFrame({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   const [rect, setRect] = useState<Rect>();
   const preferred = useRef<Rect | undefined>(undefined);
   const gesture = useRef<Gesture | null>(null);
@@ -78,11 +83,13 @@ export function PopupFrame({ children }: { children: ReactNode }) {
       if (!active) return;
       resize();
       window.addEventListener("resize", resize);
+      if (firefoxAndroid) window.visualViewport?.addEventListener("resize", resize);
     };
     void restore();
     return () => {
       active = false;
       window.removeEventListener("resize", resize);
+      if (firefoxAndroid) window.visualViewport?.removeEventListener("resize", resize);
     };
   }, []);
 
@@ -107,31 +114,42 @@ export function PopupFrame({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div
-      className="cdp-popup flex flex-col bg-[#222] text-white/90 fixed z-[99999] rounded-lg shadow-xl"
-      style={rect ?? { display: "none" }}
-      onPointerDown={event => {
-        const target = event.target as Element;
-        if (target.closest(".cdp-titlebar") && !target.closest("a,button")) begin(event, "move");
-      }}
-      onPointerMove={event => {
-        const drag = gesture.current;
-        if (drag?.id === event.pointerId) {
-          drag.latest = adjust(drag, event.clientX - drag.x, event.clientY - drag.y);
-          setRect(drag.latest);
-        }
-      }}
-      onPointerUp={finish}
-      onLostPointerCapture={finish}
-    >
-      {children}
-      {edges.map(edge => (
-        <div
-          key={edge}
-          className={`cdp-resize cdp-resize-${edge}`}
-          onPointerDown={event => begin(event, edge)}
+    <>
+      {firefoxAndroid && rect && (
+        <button
+          type="button"
+          aria-label="Close dictionary"
+          className="fixed left-0 w-full z-[99999] bg-transparent border-none p-0"
+          style={{ top: viewport().height + MARGIN, height: ANDROID_BOTTOM }}
+          onClick={onClose}
         />
-      ))}
-    </div>
+      )}
+      <div
+        className="cdp-popup flex flex-col bg-[#222] text-white/90 fixed z-[99999] rounded-lg shadow-xl"
+        style={rect ?? { display: "none" }}
+        onPointerDown={event => {
+          const target = event.target as Element;
+          if (target.closest(".cdp-titlebar") && !target.closest("a,button")) begin(event, "move");
+        }}
+        onPointerMove={event => {
+          const drag = gesture.current;
+          if (drag?.id === event.pointerId) {
+            drag.latest = adjust(drag, event.clientX - drag.x, event.clientY - drag.y);
+            setRect(drag.latest);
+          }
+        }}
+        onPointerUp={finish}
+        onLostPointerCapture={finish}
+      >
+        {children}
+        {edges.map(edge => (
+          <div
+            key={edge}
+            className={`cdp-resize cdp-resize-${edge}`}
+            onPointerDown={event => begin(event, edge)}
+          />
+        ))}
+      </div>
+    </>
   );
 }
